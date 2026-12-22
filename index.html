@@ -1,0 +1,41 @@
+// Ganti DEFAULT_PUBLIC_PROXY tunggal menjadi daftar multi-proxy
+const PUBLIC_PROXIES = [
+  'https://api.allorigins.win/raw?url=',
+  'https://corsproxy.io/?url=',
+  'https://api.codetabs.com/v1/proxy?quest='
+];
+
+async function smartFetch(url, opts = {}, allowProxyFallback = true) {
+  const mode = state.conn.mode || 'fallback'; // ubah default ke 'fallback'
+  const hasCustomProxy = !!(state.conn.customProxy && state.conn.customProxy.trim());
+
+  if (mode === 'custom' && hasCustomProxy) {
+    return await rawFetchTimeout(buildProxyUrl(url, state.conn.customProxy), opts);
+  }
+
+  // Coba direct dulu
+  try {
+    const res = await rawFetchTimeout(url, opts, 7000);
+    if (res.ok || res.status === 401 || res.status === 422) return res;
+    throw new Error(`HTTP ${res.status}`);
+  } catch (directErr) {
+    if (!allowProxyFallback || mode === 'direct') throw directErr;
+
+    // Coba daftar proxy satu per satu
+    const proxies = hasCustomProxy
+      ? [state.conn.customProxy.trim(), ...PUBLIC_PROXIES]
+      : PUBLIC_PROXIES;
+
+    let lastErr = directErr;
+    for (const pBase of proxies) {
+      try {
+        const res = await rawFetchTimeout(buildProxyUrl(url, pBase), opts, 10000);
+        if (res.ok || res.status === 401 || res.status === 422) return res;
+        lastErr = new Error(`Proxy HTTP ${res.status}`);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr;
+  }
+}
